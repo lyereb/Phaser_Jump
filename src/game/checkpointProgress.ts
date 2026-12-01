@@ -17,6 +17,11 @@ export class CheckpointProgress
         this.next += CHECKPOINT_INTERVAL;
         return completed;
     }
+
+    reset ()
+    {
+        this.next = CHECKPOINT_INTERVAL;
+    }
 }
 
 export type CheckpointBounds = { left: number; right: number; top: number; bottom: number };

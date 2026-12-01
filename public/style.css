@@ -4,18 +4,29 @@ body {
     padding: 0;
     width: 100%;
     height: 100%;
+    height: 100dvh;
     overflow: hidden;
-    position: fixed;
-    touch-action: none;
     background-color: #0f0f0f;
     color: rgba(255, 255, 255, 0.87);
     overscroll-behavior: none;
 }
 
-#app {
+#whack-root {
     position: fixed;
     inset: 0;
+}
+
+#game-surface {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
     overflow: hidden;
+    background-color: #0f0f0f;
+    touch-action: none;
+}
+
+#game-surface[hidden] {
+    display: none;
 }
 
 #game-container {
@@ -29,4 +40,16 @@ body {
     -webkit-user-select: none;
     user-select: none;
     -webkit-tap-highlight-color: transparent;
+}
+
+.whack-fatal {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: #f4f8fb;
+    color: #263c53;
+    font: 600 16px/1.5 system-ui, sans-serif;
+    text-align: center;
 }

@@ -6,7 +6,7 @@ export const SPEED_BOX_COUNT = 5;
 export const SPEED_MULTIPLIER = 1.3;
 
 /** Random sources must return values in [0, 1), like Math.random. */
-export function rollItemKind (random: () => number = Math.random): ItemKind
+export function rollItemKind (random: () => number = Math.random, allowCoin = true): ItemKind
 {
     if (random() >= SPECIAL_PROBABILITY)
     {
@@ -15,6 +15,12 @@ export function rollItemKind (random: () => number = Math.random): ItemKind
 
     // Only special boxes need a second draw to select their kind uniformly.
     const specialRoll = random();
+
+    if (!allowCoin)
+    {
+        if (specialRoll < 1 / 3) return 'shield';
+        return specialRoll < 2 / 3 ? 'spring' : 'speed';
+    }
 
     if (specialRoll < 1 / 4)
     {

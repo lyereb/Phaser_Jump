@@ -1,0 +1,9 @@
+{
+  "version": "1.00",
+  "title": "外卖跳一跳",
+  "lobby": {
+    "mode": "duel",
+    "rules": "60 秒限时 PK，比拼谁到达更高的米数。\n途中坠落将从 0 米重新开始，倒计时继续，最终取最高到达米数。",
+    "iconUrl": "./assets/Entity/player_1_idle_0.png"
+  }
+}

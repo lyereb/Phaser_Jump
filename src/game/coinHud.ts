@@ -121,4 +121,9 @@ export class CoinHud
     {
         this.root.setScale(scale);
     }
+
+    setVisible (visible: boolean)
+    {
+        this.root.setVisible(visible);
+    }
 }

@@ -6,30 +6,26 @@ const HM_IDS = {
 };
 
 const packTarget = process.env.PACK_TARGET;
-const hmId = HM_IDS[packTarget];
+const hmId = packTarget ? HM_IDS[packTarget] : undefined;
 
-if (!hmId) {
-    throw new Error('PACK_TARGET must be test or prod. Double-click 打包.cmd and choose an environment.');
-}
-
-const BAIDU_HM = `var _hmt = _hmt || [];
+const baiduAnalytics = () => {
+    return {
+        name: 'baidu-analytics',
+        transformIndexHtml() {
+            if (!hmId) return [];
+            const script = `var _hmt = _hmt || [];
 (function() {
   var hm = document.createElement("script");
   hm.src = "https://hm.baidu.com/hm.js?${hmId}";
   var s = document.getElementsByTagName("script")[0];
   s.parentNode.insertBefore(hm, s);
 })();`;
-
-const baiduAnalytics = () => {
-    return {
-        name: 'baidu-analytics',
-        transformIndexHtml() {
             return {
                 tags: [
                     {
                         tag: 'script',
                         injectTo: 'head',
-                        children: BAIDU_HM
+                        children: script
                     }
                 ]
             };
@@ -41,7 +37,7 @@ const phasermsg = () => {
     return {
         name: 'phasermsg',
         buildStart() {
-            process.stdout.write(`Building for ${packTarget}...\n`);
+            process.stdout.write(`Building${packTarget ? ` for ${packTarget}` : ''}...\n`);
         },
         buildEnd() {
             process.stdout.write("Build finished.\n");

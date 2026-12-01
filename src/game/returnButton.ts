@@ -60,6 +60,13 @@ export class ReturnButton
         return this.button.getBounds();
     }
 
+    setVisible (visible: boolean)
+    {
+        this.button.setVisible(visible);
+        if (visible) this.button.setInteractive({ useHandCursor: true });
+        else this.button.disableInteractive();
+    }
+
     /** Flat icon within the shared HUD; generous hit area also includes its menu caption. */
     placeWithin (x: number, y: number, scale: number)
     {

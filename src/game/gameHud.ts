@@ -28,9 +28,11 @@ export class GameHud
     private visual = { ratio: 0 };
     private uiScale = 1;
     private trackHeight = 520;
+    private showCorners: boolean;
 
-    constructor (private scene: Scene, depth: number, onMenu: () => void, goal = LEVEL_GOAL_METERS)
+    constructor (private scene: Scene, depth: number, onMenu: () => void, goal = LEVEL_GOAL_METERS, options: { showCorners?: boolean } = {})
     {
+        this.showCorners = options.showCorners ?? true;
         this.state = levelProgress(0, goal);
         this.root = scene.add.container(16, 0).setScrollFactor(0).setDepth(depth + 0.1);
         const blocker = () => scene.add.rectangle(0, 0, 1, 1, 0xffffff, 0.001)
@@ -40,6 +42,12 @@ export class GameHud
         // No shared header or independent coin panel: the coin is a flat corner counter.
         this.coinHud = new CoinHud(scene, depth + 0.1);
         this.returnButton = new ReturnButton(scene, depth + 0.2, onMenu);
+        if (!this.showCorners)
+        {
+            this.coinHud.setVisible(false);
+            this.returnButton.setVisible(false);
+            this.coinBlocker.setVisible(false).disableInteractive();
+        }
         this.track = scene.add.graphics();
         this.fill = scene.add.graphics();
         this.tickArt = scene.add.graphics();
@@ -145,12 +153,15 @@ export class GameHud
             this.tickArt.lineStyle(2, 0xfff2ce).lineBetween(44, y, 57, y);
         });
         this.drawProgress();
-        this.coinHud.placeWithin(16, 28);
-        this.coinHud.setScale(this.uiScale);
-        this.returnButton.placeCorner(width, this.uiScale);
-        const coins = this.coinBounds();
-        this.coinBlocker.setPosition(coins.centerX, coins.centerY).setSize(coins.width, coins.height);
-        (this.coinBlocker.input!.hitArea as Geom.Rectangle).setTo(0, 0, coins.width, coins.height);
+        if (this.showCorners)
+        {
+            this.coinHud.placeWithin(16, 28);
+            this.coinHud.setScale(this.uiScale);
+            this.returnButton.placeCorner(width, this.uiScale);
+            const coins = this.coinBounds();
+            this.coinBlocker.setPosition(coins.centerX, coins.centerY).setSize(coins.width, coins.height);
+            (this.coinBlocker.input!.hitArea as Geom.Rectangle).setTo(0, 0, coins.width, coins.height);
+        }
         const rail = this.bounds();
         this.railBlocker.setPosition(rail.centerX, rail.centerY).setSize(rail.width, rail.height);
         (this.railBlocker.input!.hitArea as Geom.Rectangle).setTo(0, 0, rail.width, rail.height);

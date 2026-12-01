@@ -69,6 +69,14 @@ export class Preloader extends Scene
         createMenuFrames(this);
         createCheckpointFrames(this);
 
+        if (this.registry.get('sdkMode'))
+        {
+            this.registry.set('assetsReady', true);
+            this.game.events.emit('assets-ready');
+            this.scene.sleep();
+            return;
+        }
+
         this.scene.start('MainMenu');
     }
 

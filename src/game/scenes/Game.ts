@@ -17,8 +17,19 @@ import { StarBurst } from '../stars';
 import { bindResize } from '../layout';
 import { AltitudeBackground } from '../altitudeBackground';
 import { PLAYER_ART_FEET, PLAYER_ART_HEIGHT, PLAYER_ART_TOP, PLAYER_HIT_ANIM, PLAYER_IDLE_ANIM, PLAYER_JUMP_ANIM } from '../player';
+import { PK_DURATION_MS, PkMatch, type PkMatchResult } from '../pkMatch';
+import { PkTimerHud } from '../pkTimerHud';
 import { RETURN_CONFIRM_SCENE } from './ReturnConfirmation';
 import type { RoundSummary } from './GameOver';
+
+export type GameSceneData = {
+    mode?: 'classic' | 'pk';
+    durationMs?: number;
+    waitForStart?: boolean;
+    onPkFinish?: (result: PkMatchResult) => void;
+};
+
+const PK_FALL_RESET_MS = 480;
 
 const STEP_MS = 8;
 /** Landing squash: a little wider and shorter, then spring back past rest. */
@@ -203,7 +214,14 @@ export class Game extends Scene
     private roundStartCoins = 0;
     private perfectBoxes = 0;
     private hud: GameHud;
-    private chaseHud: RankChaseHud;
+    private chaseHud: RankChaseHud | null = null;
+    private pkMode = false;
+    private pkDurationMs = PK_DURATION_MS;
+    private pkWaitForStart = false;
+    private pkMatch: PkMatch | null = null;
+    private pkTimerHud: PkTimerHud | null = null;
+    private pkResetTimer?: Phaser.Time.TimerEvent;
+    private onPkFinish?: (result: PkMatchResult) => void;
     private heightText: MeterDigits;
     private starBurst: StarBurst;
     private checkpoints: Checkpoints;
@@ -247,9 +265,57 @@ export class Game extends Scene
         super('Game');
     }
 
+    init (data?: GameSceneData)
+    {
+        this.pkMode = data?.mode === 'pk';
+        this.pkDurationMs = data?.durationMs ?? PK_DURATION_MS;
+        this.pkWaitForStart = Boolean(data?.waitForStart);
+        this.onPkFinish = data?.onPkFinish;
+    }
+
     get returnButton (): ReturnButton
     {
         return this.hud.returnButton;
+    }
+
+    isPkWaitingForStart (): boolean
+    {
+        return this.pkMode && this.pkWaitForStart && !this.settlementShown;
+    }
+
+    beginPkPlay (onPkFinish?: (result: PkMatchResult) => void, durationMs?: number)
+    {
+        if (!this.pkMode || !this.pkWaitForStart || this.settlementShown) return;
+        if (durationMs !== undefined) this.pkDurationMs = durationMs;
+        this.onPkFinish = onPkFinish;
+        this.pkWaitForStart = false;
+        this.awaitingStart = false;
+        this.pkMatch = new PkMatch(this.pkDurationMs);
+        this.pkTimerHud?.updateTime(this.pkMatch.remainingMs(), this.pkMatch.durationMs);
+        this.pkTimerHud?.setBestMeters(0, false);
+        this.hint.setVisible(true);
+        startBgm(this);
+        if (!this.mover) this.spawnMover();
+    }
+
+    getPkState ()
+    {
+        return {
+            pkMode: this.pkMode,
+            waitingForStart: this.pkWaitForStart,
+            phase: this.phase,
+            currentMeters: this.meters(),
+            bestMeters: this.pkMatch?.bestMeters ?? this.meters(),
+            falls: this.pkMatch?.falls ?? 0,
+            remainingMs: this.pkMatch ? this.pkMatch.remainingMs() : (this.pkWaitForStart ? this.pkDurationMs : 0),
+            finished: this.settlementShown || (this.pkMatch?.finished ?? false)
+        };
+    }
+
+    finishPkNow (): PkMatchResult | null
+    {
+        if (!this.pkMode || !this.pkMatch) return null;
+        return this.finishPkMatch();
     }
 
     create ()
@@ -268,6 +334,9 @@ export class Game extends Scene
         this.failureDropComplete = false;
         this.overviewDelayTimer?.remove(false);
         this.overviewDelayTimer = undefined;
+        this.pkResetTimer?.remove(false);
+        this.pkResetTimer = undefined;
+        this.pkMatch = this.pkMode && !this.pkWaitForStart ? new PkMatch(this.pkDurationMs) : null;
         this.overviewStarted = false;
         this.overviewHoldScheduled = false;
         this.cameras.main.setZoom(1);
@@ -337,10 +406,11 @@ export class Game extends Scene
         this.wallet ??= new CoinWallet(import.meta.env.DEV ? this.registry.get('coinStorageKey') : undefined);
         this.skins = new BoxSkinCollection(import.meta.env.DEV ? this.registry.get('skinStorageKey') : undefined);
         this.roundStartCoins = this.wallet.total;
-        this.hud = new GameHud(this, DEPTH_UI, () => this.openReturnConfirmation());
+        this.hud = new GameHud(this, DEPTH_UI, () => this.openReturnConfirmation(), undefined, { showCorners: !this.pkMode });
         this.coinHud = this.hud.coinHud;
         this.coinHud.setValue(this.wallet.total);
-        this.chaseHud = new RankChaseHud(this, DEPTH_UI + 1, getWeeklyLeaderboard(this), () => this.meters());
+        this.chaseHud = this.pkMode ? null : new RankChaseHud(this, DEPTH_UI + 1, getWeeklyLeaderboard(this), () => this.meters());
+        this.pkTimerHud = this.pkMode ? new PkTimerHud(this, DEPTH_UI + 2) : null;
         this.updateHeight();
         this.itemEffects = new ItemEffects(this, DEPTH_PLAYER + 6, PLAYER_W, PLAYER_H, DEPTH_UI + 8);
         this.debugPanel = new DebugPanel(this, DEPTH_UI + 3);
@@ -362,8 +432,30 @@ export class Game extends Scene
         }
         this.layout();
         this.followCamera(true);
-        this.beginCountdown();
-        startBgm(this);
+        if (this.pkMode)
+        {
+            if (this.pkWaitForStart)
+            {
+                this.awaitingStart = true;
+                this.hint.setVisible(false);
+                this.pkTimerHud?.updateTime(this.pkDurationMs, this.pkDurationMs);
+                this.pkTimerHud?.setBestMeters(0, false);
+            }
+            else
+            {
+                this.awaitingStart = false;
+                this.hint.setVisible(true);
+                this.pkTimerHud?.updateTime(this.pkMatch!.remainingMs(), this.pkMatch!.durationMs);
+                this.pkTimerHud?.setBestMeters(0, false);
+                this.spawnMover();
+                startBgm(this);
+            }
+        }
+        else
+        {
+            this.beginCountdown();
+            startBgm(this);
+        }
 
         this.input.on('pointerdown', this.onPointerDown, this);
         this.events.once('shutdown', () =>
@@ -374,6 +466,8 @@ export class Game extends Scene
             this.input.off('pointerdown', this.onPointerDown, this);
             this.overviewDelayTimer?.remove(false);
             this.overviewDelayTimer = undefined;
+            this.pkResetTimer?.remove(false);
+            this.pkResetTimer = undefined;
             if (this.returnConfirmationOpen)
             {
                 this.returnConfirmationOpen = false;
@@ -399,6 +493,15 @@ export class Game extends Scene
     update (_time: number, delta: number)
     {
         if (this.returnConfirmationOpen || this.settlementShown) return;
+        if (this.pkMode && this.pkMatch)
+        {
+            this.pkTimerHud?.updateTime(this.pkMatch.remainingMs(), this.pkMatch.durationMs);
+            if (this.pkMatch.isExpired())
+            {
+                this.finishPkMatch();
+                return;
+            }
+        }
         this.accumulator += Math.min(delta, 48);
 
         while (this.accumulator >= STEP_MS)
@@ -480,7 +583,7 @@ export class Game extends Scene
 
         this.syncMoverSpeed(dt);
 
-        if (this.phase === 'dead')
+        if (this.phase === 'dead' && !this.pkMode)
         {
             this.observeFailureDrop();
         }
@@ -523,6 +626,7 @@ export class Game extends Scene
             this.hint.setVisible(false);
             this.player.sprite.play(PLAYER_HIT_ANIM);
             playSfx(this, 'fail');
+            if (this.pkMode) this.schedulePkReset();
         }
     }
 
@@ -664,7 +768,7 @@ export class Game extends Scene
 
     private openReturnConfirmation ()
     {
-        if (this.returnConfirmationOpen || this.settlementShown || !this.scene.isActive()) return;
+        if (this.pkMode || this.returnConfirmationOpen || this.settlementShown || !this.scene.isActive()) return;
         this.returnConfirmationOpen = true;
         this.debugPanel.close();
         playSfx(this, 'ui');
@@ -735,6 +839,7 @@ export class Game extends Scene
         this.player.sprite.play(PLAYER_HIT_ANIM);
         playSfx(this, 'fail');
         this.syncMoverSpeed();
+        if (this.pkMode) this.schedulePkReset();
     }
 
     /** Pins the image bottom and compresses the board, then springs it back. */
@@ -858,7 +963,7 @@ export class Game extends Scene
         this.prepareCheckpoint();
         const fromLeft = Math.random() < 0.5;
         const support = this.support;
-        const kind = this.forcedItem ?? rollItemKind();
+        const kind = this.forcedItem ?? rollItemKind(Math.random, !this.pkMode);
         this.forcedItem = null;
         // Roll items first: cosmetics share only the ordinary 90% and cannot displace a special.
         const art = kind === 'normal' ? { ...MOVER_ART, key: this.skins.rollTexture() } : ITEM_ART[kind];
@@ -1349,9 +1454,18 @@ export class Game extends Scene
         this.layoutGround(width, height);
         this.hud.layout(width, height);
         const cornerBottom = this.hud.status().cornerBottom;
-        this.chaseHud.layout(width, height, cornerBottom, 0);
-        const chaseBottom = this.chaseHud.bounds().bottom;
-        const meterY = Math.max(height * 0.3 - BOX_VISUAL_H, chaseBottom + 66);
+        let topSectionBottom = cornerBottom;
+        if (this.pkMode && this.pkTimerHud)
+        {
+            this.pkTimerHud.layout(width, height);
+            topSectionBottom = this.pkTimerHud.bounds().bottom;
+        }
+        else if (this.chaseHud)
+        {
+            this.chaseHud.layout(width, height, cornerBottom, 0);
+            topSectionBottom = this.chaseHud.bounds().bottom;
+        }
+        const meterY = Math.max(height * 0.3 - BOX_VISUAL_H, topSectionBottom + 62);
         this.heightText.setPosition(width / 2, meterY);
         this.heightText.fitToWidth(Math.max(96, width - (this.hud.bounds().right + 24) * 2));
         const scoreBottom = meterY + this.heightText.status().height / 2;
@@ -1359,18 +1473,117 @@ export class Game extends Scene
         this.hint.setPosition(width / 2, height / 2 + 210);
         this.speedText.setPosition(width / 2, scoreBottom + 70);
         this.speedText.setScale(Math.min(1, Math.max(1, width - 32) / Math.max(1, this.speedText.width)));
-        this.chaseHud.layout(width, height, cornerBottom, scoreBottom);
-        this.debugPanel.layout(width, height, chaseBottom + 8);
+        this.chaseHud?.layout(width, height, cornerBottom, scoreBottom);
+        this.debugPanel.layout(width, height, topSectionBottom + 8);
         this.checkpoints.layout();
     }
 
     private updateHeight ()
     {
-        this.heightText.setValue(this.meters());
+        const current = this.meters();
+        this.heightText.setValue(current);
         this.heightText.fitToWidth(Math.max(96, this.scale.width - (this.hud.bounds().right + 24) * 2));
-        this.hud.setMeters(this.meters());
-        getWeeklyLeaderboard(this).record(this.meters());
-        this.chaseHud.setMeters(this.meters());
+        this.hud.setMeters(current);
+        if (this.pkMode)
+        {
+            if (this.pkMatch)
+            {
+                const best = this.pkMatch.recordMeters(current);
+                this.pkTimerHud?.setBestMeters(best);
+            }
+            return;
+        }
+        getWeeklyLeaderboard(this).record(current);
+        this.chaseHud?.setMeters(current);
+    }
+
+    private schedulePkReset ()
+    {
+        if (!this.pkMode || this.pkResetTimer || this.settlementShown || !this.pkMatch || this.pkMatch.isExpired()) return;
+        this.pkResetTimer = this.time.delayedCall(PK_FALL_RESET_MS, () =>
+        {
+            this.pkResetTimer = undefined;
+            this.resetAfterPkFall();
+        });
+    }
+
+    private resetAfterPkFall ()
+    {
+        if (!this.pkMode || !this.pkMatch || this.pkMatch.isExpired() || this.settlementShown || !this.scene.isActive())
+        {
+            return;
+        }
+
+        this.pkMatch.recordFall();
+        for (let i = 1; i < this.stack.length; i++)
+        {
+            this.tweens.killTweensOf(this.stack[i].node);
+            this.stack[i].node.destroy();
+        }
+        const base = this.stack[0];
+        this.stack = [ base ];
+
+        if (this.mover)
+        {
+            this.tweens.killTweensOf(this.mover.node);
+            this.mover.node.destroy();
+            this.mover = null;
+        }
+        this.releasePallet();
+        this.springFlight = null;
+        this.springWasPerfect = false;
+        this.heightMeters = 0;
+        this.perfectStreak = 0;
+        this.shieldCharge.reset();
+        this.speedBoost.reset();
+        this.forcedItem = null;
+        this.phase = 'play';
+        this.failureDropComplete = false;
+        this.awaitingStart = false;
+        this.accumulator = 0;
+
+        this.groundOn(base);
+        this.layoutGround(this.scale.width, this.scale.height);
+        this.player.sprite.setVisible(true);
+        this.player.node.x = this.anchorX;
+        this.syncPlayerSprite();
+
+        this.itemEffects.moverSpeed(null);
+        this.itemEffects.springTrail(0, 0, false);
+        this.altitudeBackground.reset();
+        this.checkpoints.reset();
+        this.hud.setMeters(0, true);
+        this.updateHeight();
+        this.updateSpeedStatus();
+        this.followCamera(true);
+        this.itemEffects.toast(this.anchorX, this.player.node.y - PLAYER_H * 0.9, '坠落！重头开始', '#ff9b8a');
+        this.spawnMover();
+    }
+
+    private finishPkMatch (): PkMatchResult
+    {
+        const match = this.pkMatch!;
+        if (this.settlementShown)
+        {
+            return {
+                bestMeters: match.bestMeters,
+                currentMeters: match.currentMeters,
+                falls: match.falls,
+                elapsedMs: Math.min(match.durationMs, Math.max(0, Math.round(performance.now() - match.startedAt)))
+            };
+        }
+
+        this.settlementShown = true;
+        this.phase = 'over';
+        this.pkResetTimer?.remove(false);
+        this.pkResetTimer = undefined;
+        this.hint.setVisible(false);
+        this.debugPanel.close();
+        stopBgm(this);
+        this.pkTimerHud?.updateTime(0, match.durationMs);
+        const result = match.finish();
+        this.onPkFinish?.(result);
+        return result;
     }
 
     private meters ()

@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "phaser": "4.2.1",
-    "terser": "^5.39.0"
+    "terser": "^5.39.0",
+    "whack-game-sdk": "file:vendor/whack-game-sdk-0.1.32.tgz"
   }
 }

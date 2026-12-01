@@ -136,6 +136,15 @@ export class Checkpoints
         }
     }
 
+    reset ()
+    {
+        this.destroy();
+        this.progress.reset();
+        this.burstCount = 0;
+        this.lastCompleted = null;
+        this.accents = new AccentEffects(this.scene, this.depth - 12);
+    }
+
     /** Visual-only debug preview: does not alter score, next milestone or player state. */
     preview (x: number, y: number, meters = this.progress.nextMeters)
     {

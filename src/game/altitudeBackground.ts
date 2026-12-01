@@ -40,6 +40,13 @@ export class AltitudeBackground
 
     freeze () { this.progress.freeze(); }
 
+    reset ()
+    {
+        if (this.destroyed) return;
+        this.progress.reset();
+        this.layout();
+    }
+
     private installFrozenShakeCompensation ()
     {
         // Run after Camera.preRender has computed this frame's random shake offset.
