@@ -1,5 +1,6 @@
 {
-  "version": "1.00",
+  "version": "1.05",
+  "orientation": "portrait",
   "title": "外卖跳一跳",
   "lobby": {
     "mode": "duel",
