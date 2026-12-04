@@ -9,17 +9,13 @@ export const PLAYER_ART_TOP = 26;
 export const PLAYER_ART_FEET = 244;
 export const PLAYER_ART_HEIGHT = 256;
 
-const IDLE_FRAME_COUNT = 4;
 const JUMP_FRAME_COUNT = 4;
 
 export function loadPlayerAssets (scene: Scene)
 {
     scene.load.image('player-hit-0', 'Entity/player_1_hit_0.png');
 
-    for (let i = 0; i < IDLE_FRAME_COUNT; i++)
-    {
-        scene.load.image(`player-idle-${i}`, `Entity/player_1_idle_${i}.png`);
-    }
+    scene.load.image('player-idle-0', 'Entity/player_1_idle_0.png');
 
     for (let i = 0; i < JUMP_FRAME_COUNT; i++)
     {
@@ -34,17 +30,10 @@ export function createPlayerAnimations (scene: Scene)
         scene.anims.remove(PLAYER_IDLE_ANIM);
     }
 
-    const idleFrames: Phaser.Types.Animations.AnimationFrame[] = [];
-
-    for (let i = 0; i < IDLE_FRAME_COUNT; i++)
-    {
-        idleFrames.push({ key: `player-idle-${i}` });
-    }
-
     scene.anims.create({
         key: PLAYER_IDLE_ANIM,
-        frames: idleFrames,
-        frameRate: 6,
+        frames: [ { key: 'player-idle-0' } ],
+        frameRate: 1,
         repeat: -1
     });
 
